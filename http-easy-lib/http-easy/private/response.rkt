@@ -161,33 +161,49 @@
   ;; but draining the data port might block indefinitely, so drain with
   ;; a timeout and close the connection if the data cannot be drained in
   ;; time.
+  ;;
+  ;; When a connection is abandoned, avoid waiting for the drain.  As
+  ;; of this writing, net/http-client still has an issue where when
+  ;; decoding a gzip response stalls, so the drain thread can stall
+  ;; forever.
+  ;;
+  ;; Assumes the closer and abandoner can't fail or create new
+  ;; resources (since they would be owned by cust).
   (unless (response-closed? r)
-    (parameterize-break #f
-      (log-http-easy-debug "closing response ~.s" r)
-      (set-response-closed?! r #t)
-      (define drain-promise
-        (delay/thread
-         (define in (response-output r))
-         (unless (port-closed? in)
-           (copy-port in (open-output-nowhere))
-           (close-input-port in))))
-      (define close-thd
-        (thread
-         (lambda ()
-           (cond
-             [(sync/timeout 1 drain-promise)
-              (log-http-easy-debug "response closed")
-              ((response-closer r) r)]
-             [else
-              (log-http-easy-debug "timed out while closing response; abandoning connection")
-              ((response-abandoner r) r)]))))
-      (sync/enable-break close-thd)
-      (with-handlers ([exn:fail?
-                       (lambda (e)
-                         (log-http-easy-warning
-                          "drain failed~n error: ~a"
-                          (exn-message e)))])
-        (force drain-promise)))))
+    (define cust (make-custodian))
+    (define abandoned? #f)
+    (define drain-promise
+      (parameterize-break #f
+        (parameterize ([current-custodian cust])
+          (log-http-easy-debug "closing response ~.s" r)
+          (set-response-closed?! r #t)
+          (define drain-promise ;; noqa
+            (delay/thread
+             (define in (response-output r))
+             (unless (port-closed? in)
+               (with-handlers ([exn:fail?
+                                (lambda (e)
+                                  (log-http-easy-warning
+                                   "drain failed~n error: ~a"
+                                   (exn-message e)))])
+                 (copy-port in (open-output-nowhere)))
+               (close-input-port in))))
+          (define close-thd
+            (thread
+             (lambda ()
+               (cond
+                 [(sync/timeout 1 drain-promise)
+                  (log-http-easy-debug "response closed")
+                  ((response-closer r) r)]
+                 [else
+                  (log-http-easy-debug "timed out while closing response; abandoning connection")
+                  ((response-abandoner r) r)
+                  (set! abandoned? #t)]))))
+          (sync/enable-break close-thd)
+          drain-promise)))
+    (unless abandoned?
+      (force drain-promise))
+    (custodian-shutdown-all cust)))
 
 
 ;; match expanders ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

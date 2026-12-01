@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require json
+(require file/gzip
+         json
          net/cookies
          (only-in net/http-client http-conn-open!)
          net/http-easy
@@ -587,7 +588,40 @@
               (response-close! resp)
               (semaphore-post sema)
               (sync (system-idle-evt))
-              (session-close! (current-session))))))))
+              (session-close! (current-session))))))
+
+       (test-case "response-close! on a stalled gzip-encoded response"
+         (define sema (make-semaphore))
+         (define data
+           (let ([out (open-output-bytes)])
+             (gzip-through-ports (open-input-bytes (make-bytes 200000 65)) out #f 0)
+             (get-output-bytes out)))
+         (define partial-data
+           (subbytes data 0 (quotient (bytes-length data) 2)))
+         (call-with-tcp-server
+          (lambda (_lines out)
+            (fprintf out "HTTP/1.1 200 OK\r\n")
+            (fprintf out "Transfer-Encoding: chunked\r\n")
+            (fprintf out "Content-Encoding: gzip\r\n")
+            (fprintf out "\r\n")
+            (fprintf out "~x\r\n" (bytes-length partial-data))
+            (write-bytes partial-data out)
+            (fprintf out "\r\n")
+            (flush-output out)
+            (semaphore-wait sema))
+          (lambda (port)
+            (parameterize ([current-session (make-session)])
+              (define resp (get #:stream? #t (format "http://127.0.0.1:~a" port)))
+              (define close-thd
+                (thread
+                 (lambda ()
+                   (response-close! resp))))
+              (define closed?
+                (and (sync/timeout 5 close-thd) #t))
+              (semaphore-post sema)
+              (sync (system-idle-evt))
+              (session-close! (current-session))
+              (check-true closed?)))))))
 
     (test-suite
      "custom port"
