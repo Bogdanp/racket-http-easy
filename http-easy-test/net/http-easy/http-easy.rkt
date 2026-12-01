@@ -584,10 +584,7 @@
           (lambda (port)
             (parameterize ([current-session (make-session)])
               (define resp (get #:stream? #t (format "http://127.0.0.1:~a" port)))
-              (check-exn
-               #rx"input port is closed"
-               (lambda ()
-                 (response-close! resp)))
+              (response-close! resp)
               (semaphore-post sema)
               (sync (system-idle-evt))
               (session-close! (current-session))))))))

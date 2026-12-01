@@ -687,8 +687,11 @@ implement OAuth re-authorization flows.
   Closes @racket[r] and returns its underlying connection to the
   pool. Closing a response potentially involves reading its remaining
   response data, so this procedure imposes a 1 second timeout on closing
-  the response. Upon timeout, destroys the connection and raises an
-  exception.
+  the response.
+
+  @history[
+    #:changed "0.11.5" @elem{No longer raises an exception on timeout.}
+  ]
 }
 
 

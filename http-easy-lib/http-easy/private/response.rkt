@@ -182,7 +182,12 @@
               (log-http-easy-debug "timed out while closing response; abandoning connection")
               ((response-abandoner r) r)]))))
       (sync/enable-break close-thd)
-      (force drain-promise))))
+      (with-handlers ([exn:fail?
+                       (lambda (e)
+                         (log-http-easy-warning
+                          "drain failed~n error: ~a"
+                          (exn-message e)))])
+        (force drain-promise)))))
 
 
 ;; match expanders ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
