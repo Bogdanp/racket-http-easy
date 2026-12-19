@@ -30,7 +30,11 @@
   (timeout-config lease connect request))
 
 (define (make-request-timeout-evt t)
-  (alarm-evt
-   (+ (current-inexact-monotonic-milliseconds)
-      (* (timeout-config-request t) 1000))
-   #t))
+  (cond
+    [(timeout-config-request t)
+     => (lambda (timeout-secs)
+          (alarm-evt
+           (+ (current-inexact-monotonic-milliseconds)
+              (* timeout-secs 1000))
+           #;monotonic? #t))]
+    [else never-evt]))

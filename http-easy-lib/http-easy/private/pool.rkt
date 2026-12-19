@@ -3,6 +3,7 @@
 (require (prefix-in d: data/pool)
          net/http-client
          racket/contract/base
+         "common.rkt"
          "error.rkt"
          "logger.rkt"
          "timeout.rkt")
@@ -50,11 +51,16 @@
   #:transparent)
 
 (define (make-pool conf connector)
+  (define idle-ttl
+    (cond
+      [(pool-config-idle-timeout conf)
+       => seconds->ms]
+      [else +inf.0]))
   (pool
    connector
    (d:make-pool
     #:max-size (pool-config-max-size conf)
-    #:idle-ttl (seconds->ms (pool-config-idle-timeout conf))
+    #:idle-ttl idle-ttl
     http-conn
     http-conn-close!)))
 
@@ -62,7 +68,8 @@
   (define impl
     (pool-impl p))
   (define timeout
-    (and t (seconds->ms (timeout-config-lease t))))
+    (let ([lease-timeout (and t (timeout-config-lease t))])
+      (and lease-timeout (seconds->ms lease-timeout))))
   (define leased-conn
     (d:pool-take! impl timeout))
   (unless leased-conn
@@ -97,6 +104,3 @@
 (define (pool-close! p)
   (d:pool-close! (pool-impl p))
   (log-http-easy-debug "connection pool closed"))
-
-(define (seconds->ms n)
-  (inexact->exact (round (* n 1000))))

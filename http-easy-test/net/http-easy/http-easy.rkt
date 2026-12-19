@@ -488,7 +488,24 @@
           ;; Issue #21
           (check-equal?
            (response-body (get addr))
-           #"hello (1)")))))
+           #"hello (1)"))))
+
+     (test-case "waits for the response when the timeouts are #f"
+       (call-with-web-server
+        (lambda (_req)
+          (sync (system-idle-evt))
+          (response/output
+           (lambda (out)
+             (write-string "hello" out))))
+        (lambda (addr)
+          (define timeouts
+            (make-timeout-config
+             #:lease #f
+             #:connect #f
+             #:request #f))
+          (check-equal?
+           (response-body (get addr #:timeouts timeouts))
+           #"hello")))))
 
     (test-suite
      "multipart payloads"

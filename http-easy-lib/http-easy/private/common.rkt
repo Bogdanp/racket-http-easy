@@ -3,7 +3,8 @@
 (provide
  bytes->number
  symbol->bytes
- method->bytes)
+ method->bytes
+ seconds->ms)
 
 (define-syntax-rule (define/memo (id arg) body0 body ...)
   (define id
@@ -19,3 +20,6 @@
 
 (define/memo (method->bytes m)
   (string->bytes/utf-8 (string-upcase (symbol->string m))))
+
+(define (seconds->ms n)
+  (inexact->exact (round (* n 1000))))

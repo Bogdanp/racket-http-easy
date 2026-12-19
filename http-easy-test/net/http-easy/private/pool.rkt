@@ -63,6 +63,20 @@
       (define c2 (pool-lease p (make-timeout-config #:lease 1)))
       (check-true (http-conn? c2)))
 
+    (test-case "waits indefinitely when the timeouts are #f"
+      (define p (make-pool (make-pool-config #:max-size 1 #:idle-timeout #f) values))
+      (define timeouts (make-timeout-config #:lease #f #:connect #f))
+      (define c1 (pool-lease p timeouts))
+      (define c2 #f)
+      (define thd
+        (thread
+         (lambda ()
+           (set! c2 (pool-lease p timeouts)))))
+      (check-false (sync/timeout 0.1 thd))
+      (pool-release p c1)
+      (sync thd)
+      (check-eq? c1 c2))
+
     (test-case "times out idle connections"
       (parameterize ([d:current-idle-timeout-slack 0])
         (define t 0.1)
